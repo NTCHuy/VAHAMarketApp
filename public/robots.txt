@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /orders
+Disallow: /my-listings
+Disallow: /settings
+Disallow: /sell
+Disallow: /create-listing
+Disallow: /messages
+Disallow: /notifications
+Disallow: /alerts
+Disallow: /saved
