@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, BellOff, CheckCheck, Loader2, Search } from 'lucide-react';
+import { Bell, BellOff, BellRing, CheckCheck, Loader2, Search } from 'lucide-react';
 import { useNotifications } from '@/context/NotificationContext';
 import { formatRelativeTime, listMyNotifications, NOTIFICATION_KIND_LABEL } from '@/lib/notifications';
 import { getErrorMessage } from '@/lib/errors';
@@ -24,11 +24,13 @@ export default function Notifications() {
   useDocumentTitle('Thông báo');
   const navigate = useNavigate();
   const {
+    isNativeMobile,
     browserSupported,
     browserEnabled,
     pushSubscribed,
     pushBusy,
     toggleBrowserNotifications,
+    sendTestNotification,
     markRead,
     dbUnreadCount,
     refreshDbNotifications,
@@ -131,11 +133,25 @@ export default function Notifications() {
               ) : (
                 <BellOff size={14} />
               )}
-              {browserEnabled
-                ? pushSubscribed
-                  ? 'Đẩy nền: Đang bật'
-                  : 'Thông báo đẩy: Bật'
-                : 'Bật thông báo nền'}
+              {isNativeMobile
+                ? browserEnabled
+                  ? 'Thông báo máy: Bật'
+                  : 'Bật thông báo máy'
+                : browserEnabled
+                  ? pushSubscribed
+                    ? 'Đẩy nền: Đang bật'
+                    : 'Thông báo đẩy: Bật'
+                  : 'Bật thông báo nền'}
+            </button>
+          )}
+          {isNativeMobile && browserEnabled && (
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={() => void sendTestNotification()}
+              className="btn-secondary h-9 px-3 text-xs"
+            >
+              <BellRing size={14} /> Thử thông báo
             </button>
           )}
           <Link to="/alerts" className="btn-secondary h-9 px-3 text-xs">

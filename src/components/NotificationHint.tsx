@@ -9,11 +9,12 @@ interface NotificationHintProps {
 }
 
 export default function NotificationHint({ prominent = false, className = '' }: NotificationHintProps) {
-  const { browserSupported, permission, pushBusy, requestBrowserPermission } = useNotifications();
+  const { isNativeMobile, browserSupported, browserEnabled, permission, pushBusy, requestBrowserPermission } =
+    useNotifications();
   const [requesting, setRequesting] = useState(false);
 
-  const canQuickEnable = browserSupported && permission === 'default';
-  const showIosPwaTip = isIosDevice() && !isStandalonePwa();
+  const canQuickEnable = browserSupported && !browserEnabled && permission !== 'denied';
+  const showIosPwaTip = !isNativeMobile && isIosDevice() && !isStandalonePwa();
 
   const onEnable = async () => {
     setRequesting(true);
@@ -37,9 +38,18 @@ export default function NotificationHint({ prominent = false, className = '' }: 
         <p className="flex min-w-0 flex-1 items-start gap-2">
           <Bell size={15} strokeWidth={1.75} className="mt-0.5 shrink-0 text-[#0071E3] dark:text-[#2997FF]" />
           <span>
-            <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">Mẹo:</strong> Bật{' '}
-            <strong>Thông báo đẩy nền</strong> (trong biểu tượng chuông) để nhận tin nhắn, trả giá và cập nhật đơn hàng ngay cả khi đã đóng trình duyệt
-            {showIosPwaTip ? ' (trên iPhone/iPad: chọn Chia sẻ → Thêm vào Màn hình chính trước)' : ''}. Đồng thời kiểm tra email từ{' '}
+            <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">Mẹo:</strong>{' '}
+            {isNativeMobile ? (
+              <>
+                Bật <strong>Thông báo trên điện thoại</strong> để nhận tin nhắn, trả giá, săn kèo và cập nhật đơn hàng ngay trên thanh trạng thái Android.
+              </>
+            ) : (
+              <>
+                Bật <strong>Thông báo đẩy nền</strong> (trong biểu tượng chuông) để nhận tin nhắn, trả giá và cập nhật đơn hàng ngay cả khi đã đóng trình duyệt
+                {showIosPwaTip ? ' (trên iPhone/iPad: chọn Chia sẻ → Thêm vào Màn hình chính trước)' : ''}.
+              </>
+            )}{' '}
+            Đồng thời kiểm tra email từ{' '}
             <code className="rounded-md border border-black/[0.08] bg-white px-1.5 py-0.5 font-mono text-[11px] text-[#1D1D1F] dark:border-white/[0.10] dark:bg-black/60 dark:text-[#F5F5F7]">
               vahamarket.vn@gmail.com
             </code>{' '}
@@ -55,7 +65,7 @@ export default function NotificationHint({ prominent = false, className = '' }: 
             className="btn-primary shrink-0 py-1.5 text-xs"
           >
             <BellRing size={14} strokeWidth={1.75} />
-            {requesting || pushBusy ? 'Đang bật...' : 'Bật thông báo nền'}
+            {requesting || pushBusy ? 'Đang bật...' : isNativeMobile ? 'Bật thông báo máy' : 'Bật thông báo nền'}
           </button>
         )}
       </div>

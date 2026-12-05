@@ -5,8 +5,8 @@ import { Share } from '@capacitor/share';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 
-export const APP_VERSION = '0.0.1-beta';
-export const APP_BUILD_LABEL = 'Beta 0.0.1';
+export const APP_VERSION = '0.0.2-beta';
+export const APP_BUILD_LABEL = 'Beta 0.0.2';
 export const APP_SCHEME = 'vn.vahamarket.app';
 export const AUTH_CALLBACK_URL = `${APP_SCHEME}://auth-callback`;
 export const PUBLIC_WEB_ORIGIN = 'https://vahamarket.vercel.app';

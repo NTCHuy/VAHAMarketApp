@@ -108,7 +108,7 @@ export default function Layout() {
             <span>© {new Date().getFullYear()} {BRAND_NAME} · Của cộng đồng, vì cộng đồng.</span>
             <button
               type="button"
-              onClick={() => void openExternalUrl('https://github.com/NTCHuy/VAHAMarket')}
+              onClick={() => void openExternalUrl('https://github.com/NTCHuy/VAHAMarketApp')}
               className="inline-flex items-center gap-1 transition-colors hover:text-[#1D1D1F] hover:underline dark:hover:text-[#F5F5F7]"
             >
               Mã nguồn mở (AGPL-3.0) <ExternalLink size={12} strokeWidth={1.75} className="shrink-0" />

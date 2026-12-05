@@ -1,0 +1,55 @@
+name: Báo lỗi ứng dụng (Bug Report)
+description: Báo cáo sự cố kỹ thuật, lỗi thông báo hoặc lỗi hiển thị trên VAHA Market Android App
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã báo lỗi. Lưu ý: nếu đây là lỗ hổng bảo mật, vui lòng KHÔNG tạo Issue công khai mà báo qua Security Advisories trong mục Security.
+  - type: textarea
+    id: description
+    attributes:
+      label: Mô tả lỗi
+      description: Mô tả ngắn gọn lỗi bạn gặp phải trên ứng dụng.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện
+      description: Liệt kê các bước để tái hiện lỗi.
+      placeholder: |
+        1. Mở ứng dụng VAHA Market
+        2. Chạm vào '...'
+        3. Xuất hiện lỗi '...'
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong đợi và kết quả thực tế
+      description: Bạn mong đợi điều gì xảy ra và thực tế đã xảy ra gì?
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Phiên bản ứng dụng
+      description: Xem ở cuối tab Tôi (ví dụ Beta 0.0.2).
+      placeholder: "Ví dụ: 0.0.2-beta"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Thiết bị và phiên bản Android
+      description: Dòng điện thoại, hệ điều hành Android và giao diện hãng (nếu có).
+      placeholder: "Ví dụ: Samsung Galaxy S23 / Android 14 (One UI 6.1) hoặc Xiaomi 13 / HyperOS"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lỗi hoặc ảnh chụp màn hình (tùy chọn)
+      description: Dán logcat hoặc kéo thả ảnh chụp màn hình vào đây (che thông tin cá nhân và số tài khoản trước khi tải lên).

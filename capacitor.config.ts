@@ -31,6 +31,10 @@ const config: CapacitorConfig = {
       resize: 'body',
       resizeOnFullScreen: true,
     },
+    LocalNotifications: {
+      smallIcon: 'ic_stat_vaha',
+      iconColor: '#0071E3',
+    },
   },
 };
 

@@ -1,9 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { App as CapApp } from '@capacitor/app';
 import { ArrowRight, Bell, CheckCircle2, Package, ShieldAlert, Truck, Wallet, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatVND } from '@/lib/money';
 import { listMyNotifications, markNotificationsRead } from '@/lib/notifications';
+import {
+  addMobileNotificationTapListener,
+  clearDeliveredMobileNotifications,
+  ensureMobileNotificationChannels,
+  getMobileNotificationPermission,
+  requestMobileNotificationPermission,
+  showMobileLocalNotification,
+} from '@/lib/mobileNotifications';
+import { hapticImpact, isNativeApp } from '@/lib/native';
 import {
   getCurrentPushSubscription,
   hasVapidPublicKey,
@@ -29,6 +39,7 @@ export interface AppToast {
 type BrowserPermission = NotificationPermission | 'unsupported';
 
 interface NotificationContextValue {
+  isNativeMobile: boolean;
   browserSupported: boolean;
   permission: BrowserPermission;
   browserEnabled: boolean;
@@ -38,6 +49,7 @@ interface NotificationContextValue {
   pushBusy: boolean;
   requestBrowserPermission: () => Promise<BrowserPermission>;
   toggleBrowserNotifications: () => Promise<void>;
+  sendTestNotification: () => Promise<void>;
   pushToast: (toast: Omit<AppToast, 'id'>, browserTag?: string) => void;
   dismissToast: (id: string) => void;
   dbNotifications: UserNotification[];
@@ -48,7 +60,7 @@ interface NotificationContextValue {
 }
 
 const STORAGE_KEY = 'vaha-browser-notifications';
-const TOAST_DURATION_MS = 8000;
+const TOAST_DURATION_MS = 6500;
 
 const NotificationContext = createContext<NotificationContextValue | undefined>(undefined);
 
@@ -56,15 +68,19 @@ function isBrowserNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
-function getInitialPermission(): BrowserPermission {
+function getInitialPermission(nativeMobile: boolean): BrowserPermission {
+  if (nativeMobile) return 'default';
   return isBrowserNotificationSupported() ? Notification.permission : 'unsupported';
 }
 
-function getSavedPreference(): boolean {
+function getSavedPreference(nativeMobile: boolean): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'on';
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'on') return true;
+    if (saved === 'off') return false;
+    return nativeMobile;
   } catch {
-    return false;
+    return nativeMobile;
   }
 }
 
@@ -73,11 +89,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null;
   const navigate = useNavigate();
 
-  const browserSupported = isBrowserNotificationSupported();
+  const isNativeMobile = isNativeApp();
+  const browserSupported = isNativeMobile || isBrowserNotificationSupported();
   const pushSupported = isWebPushSupported();
   const pushConfigured = hasVapidPublicKey();
-  const [permission, setPermission] = useState<BrowserPermission>(getInitialPermission);
-  const [prefEnabled, setPrefEnabled] = useState<boolean>(getSavedPreference);
+
+  const [permission, setPermission] = useState<BrowserPermission>(() => getInitialPermission(isNativeMobile));
+  const [prefEnabled, setPrefEnabled] = useState<boolean>(() => getSavedPreference(isNativeMobile));
   const [pushSubscribed, setPushSubscribed] = useState<boolean>(false);
   const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [toasts, setToasts] = useState<AppToast[]>([]);
@@ -87,6 +105,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const dedupeRef = useRef<Map<string, number>>(new Map());
+  const initializedFeedRef = useRef(false);
+  const seenDbIdsRef = useRef<Set<string>>(new Set());
+
   const browserEnabled = browserSupported && permission === 'granted' && prefEnabled;
   const browserEnabledRef = useRef(browserEnabled);
   browserEnabledRef.current = browserEnabled;
@@ -95,8 +116,39 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const dbNotificationsRef = useRef<UserNotification[]>(dbNotifications);
   dbNotificationsRef.current = dbNotifications;
 
-  // Đồng bộ trạng thái Web Push của thiết bị khi đăng nhập (và dọn subscription cũ nếu user đã tắt)
+  // Khởi tạo kênh thông báo Android, quyền hệ thống và lắng nghe thao tác chạm vào thông báo
   useEffect(() => {
+    if (!isNativeMobile) return;
+    let active = true;
+    let removeTapListener: (() => Promise<void>) | null = null;
+
+    void ensureMobileNotificationChannels();
+    void getMobileNotificationPermission().then((state) => {
+      if (active) setPermission(state);
+    });
+
+    void addMobileNotificationTapListener((href) => {
+      if (active) navigate(href);
+    }).then((remove) => {
+      if (!active) {
+        void remove();
+        return;
+      }
+      removeTapListener = remove;
+    });
+
+    return () => {
+      active = false;
+      if (removeTapListener) void removeTapListener();
+    };
+  }, [isNativeMobile, navigate]);
+
+  // Đồng bộ trạng thái Web Push của thiết bị khi chạy trên trình duyệt web
+  useEffect(() => {
+    if (isNativeMobile) {
+      setPushSubscribed(false);
+      return;
+    }
     if (!userId) {
       setPushSubscribed(false);
       return;
@@ -121,7 +173,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [userId, browserEnabled, prefEnabled, pushSupported, pushConfigured]);
+  }, [isNativeMobile, userId, browserEnabled, prefEnabled, pushSupported, pushConfigured]);
 
   const dismissToast = useCallback((id: string) => {
     const t = timersRef.current.get(id);
@@ -146,14 +198,31 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         dedupeRef.current.set(browserTag, now);
       }
 
+      if (isNativeMobile) {
+        void hapticImpact(toast.kind === 'warning' ? 'medium' : 'light');
+      }
+
       const id = `${now}-${Math.random().toString(36).slice(2, 8)}`;
-      setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 4));
+      setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 3));
 
       const timer = setTimeout(() => {
         timersRef.current.delete(id);
         setToasts((prev) => prev.filter((item) => item.id !== id));
       }, TOAST_DURATION_MS);
       timersRef.current.set(id, timer);
+
+      if (isNativeMobile) {
+        // Chỉ đẩy ra khay thông báo Android với các sự kiện thực (có browserTag)
+        if (browserEnabledRef.current && browserTag) {
+          void showMobileLocalNotification({
+            title: toast.title,
+            body: toast.body,
+            href: toast.href,
+            tag: browserTag,
+          });
+        }
+        return;
+      }
 
       if (browserEnabledRef.current && !pushSubscribedRef.current) {
         try {
@@ -173,14 +242,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [navigate],
+    [isNativeMobile, navigate],
   );
 
   const requestBrowserPermission = useCallback(async (): Promise<BrowserPermission> => {
     if (!browserSupported) {
       pushToast({
-        title: 'Trình duyệt không hỗ trợ',
-        body: 'Trình duyệt này không hỗ trợ thông báo đẩy.',
+        title: 'Thiết bị không hỗ trợ',
+        body: 'Thiết bị hoặc trình duyệt này không hỗ trợ thông báo đẩy.',
         kind: 'warning',
       });
       return 'unsupported';
@@ -188,6 +257,38 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     setPushBusy(true);
     try {
+      if (isNativeMobile) {
+        const nextPerm = await requestMobileNotificationPermission();
+        setPermission(nextPerm);
+
+        if (nextPerm === 'granted') {
+          setPrefEnabled(true);
+          try {
+            localStorage.setItem(STORAGE_KEY, 'on');
+          } catch {
+            // ignore
+          }
+          pushToast({
+            title: 'Đã bật thông báo trên điện thoại',
+            body: 'Bạn sẽ nhận thông báo đơn hàng, tin nhắn và săn kèo ngay trên thanh trạng thái Android.',
+            kind: 'success',
+          });
+        } else {
+          setPrefEnabled(false);
+          try {
+            localStorage.setItem(STORAGE_KEY, 'off');
+          } catch {
+            // ignore
+          }
+          pushToast({
+            title: 'Ứng dụng chưa có quyền thông báo',
+            body: 'Hãy mở Cài đặt Android → Ứng dụng → VAHA Market → Thông báo để bật lại.',
+            kind: 'warning',
+          });
+        }
+        return nextPerm;
+      }
+
       let nextPerm: NotificationPermission = Notification.permission;
       if (nextPerm === 'default') {
         try {
@@ -241,13 +342,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     } finally {
       setPushBusy(false);
     }
-  }, [browserSupported, userId, pushSupported, pushConfigured, pushToast]);
+  }, [browserSupported, isNativeMobile, userId, pushSupported, pushConfigured, pushToast]);
 
   const toggleBrowserNotifications = useCallback(async () => {
     if (browserEnabled) {
       setPushBusy(true);
       try {
-        await unsubscribeDevicePush();
+        if (isNativeMobile) {
+          await clearDeliveredMobileNotifications();
+        } else {
+          await unsubscribeDevicePush();
+        }
         browserEnabledRef.current = false;
         pushSubscribedRef.current = false;
         setPushSubscribed(false);
@@ -258,8 +363,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           // ignore
         }
         pushToast({
-          title: 'Đã tắt thông báo đẩy',
-          body: 'Bạn vẫn xem được thông báo mới trong hộp chuông khi mở trang.',
+          title: isNativeMobile ? 'Đã tắt thông báo trên điện thoại' : 'Đã tắt thông báo đẩy',
+          body: 'Bạn vẫn xem được mọi thông báo mới trong mục Thông báo khi mở ứng dụng.',
           kind: 'info',
         });
       } finally {
@@ -268,7 +373,42 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       return;
     }
     await requestBrowserPermission();
-  }, [browserEnabled, pushToast, requestBrowserPermission]);
+  }, [browserEnabled, isNativeMobile, pushToast, requestBrowserPermission]);
+
+  const sendTestNotification = useCallback(async () => {
+    if (!browserEnabledRef.current) {
+      const perm = await requestBrowserPermission();
+      if (perm !== 'granted') return;
+    }
+
+    if (isNativeMobile) {
+      const ok = await showMobileLocalNotification({
+        title: 'VAHA Market — Thông báo hoạt động tốt',
+        body: 'Bạn sẽ nhận cảnh báo đơn hàng, tin nhắn trả giá và từ khóa săn kèo tại đây.',
+        href: '/notifications',
+        tag: `vaha-test-${Date.now()}`,
+        channelId: 'vaha_general',
+      });
+      pushToast({
+        title: ok ? 'Đã gửi thông báo thử nghiệm' : 'Không thể gửi thông báo thử',
+        body: ok
+          ? 'Kéo thanh trạng thái Android xuống để kiểm tra hiển thị và âm báo.'
+          : 'Kiểm tra quyền Thông báo của VAHA Market trong Cài đặt Android.',
+        kind: ok ? 'success' : 'warning',
+      });
+      return;
+    }
+
+    pushToast(
+      {
+        title: 'VAHA Market — Thông báo hoạt động tốt',
+        body: 'Thông báo trên trình duyệt đã sẵn sàng nhận cập nhật mới.',
+        href: '/notifications',
+        kind: 'success',
+      },
+      `vaha-test-${Date.now()}`,
+    );
+  }, [isNativeMobile, pushToast, requestBrowserPermission]);
 
   // Dọn timer khi unmount
   useEffect(() => {
@@ -281,6 +421,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const refreshDbNotifications = useCallback(async () => {
     if (!userId) {
+      initializedFeedRef.current = false;
+      seenDbIdsRef.current.clear();
       setDbNotifications([]);
       setDbUnreadCount(0);
       return;
@@ -288,14 +430,48 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setDbLoading(true);
     try {
       const res = await listMyNotifications({ limit: 15, offset: 0 });
-      setDbNotifications(res.items ?? []);
+      const items = res.items ?? [];
+      setDbNotifications(items);
       setDbUnreadCount(res.unread_count ?? 0);
+
+      // Trên Android: nếu có thông báo chưa đọc mới xuất hiện lúc ứng dụng tạm dừng ở nền,
+      // đẩy bù lên thanh trạng thái ngay khi đồng bộ lại.
+      if (!initializedFeedRef.current) {
+        items.forEach((item) => seenDbIdsRef.current.add(item.id));
+        initializedFeedRef.current = true;
+      } else {
+        const newlyArrived = items.filter((item) => !item.is_read && !seenDbIdsRef.current.has(item.id));
+        items.forEach((item) => seenDbIdsRef.current.add(item.id));
+        if (seenDbIdsRef.current.size > 200) {
+          seenDbIdsRef.current = new Set(items.map((item) => item.id));
+        }
+
+        if (isNativeMobile && browserEnabledRef.current && newlyArrived.length > 0) {
+          if (newlyArrived.length <= 2) {
+            newlyArrived.forEach((item) => {
+              void showMobileLocalNotification({
+                title: item.title,
+                body: item.body || 'Mở VAHA Market để xem chi tiết.',
+                href: item.href ?? '/notifications',
+                tag: `db-notif-${item.id}`,
+              });
+            });
+          } else {
+            void showMobileLocalNotification({
+              title: `Bạn có ${newlyArrived.length} thông báo mới`,
+              body: newlyArrived[0].title,
+              href: '/notifications',
+              tag: `db-catchup-${newlyArrived[0].id}`,
+            });
+          }
+        }
+      }
     } catch {
       // Giữ trạng thái an toàn nếu migration 019 chưa chạy
     } finally {
       setDbLoading(false);
     }
-  }, [userId]);
+  }, [userId, isNativeMobile]);
 
   const markRead = useCallback(
     async (notificationId?: string | null) => {
@@ -303,6 +479,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (notificationId === undefined || notificationId === null) {
         setDbNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
         setDbUnreadCount(0);
+        if (isNativeMobile) {
+          void clearDeliveredMobileNotifications();
+        }
       } else {
         const target = dbNotificationsRef.current.find((n) => n.id === notificationId);
         const shouldDecrement = target ? !target.is_read : true;
@@ -320,13 +499,47 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         void refreshDbNotifications();
       }
     },
-    [userId, refreshDbNotifications],
+    [userId, isNativeMobile, refreshDbNotifications],
   );
 
-  // Tải hộp thông báo ban đầu khi đăng nhập
+  // Tải hộp thông báo ban đầu khi đăng nhập + đồng bộ lại khi quay lại ứng dụng
   useEffect(() => {
     void refreshDbNotifications();
-  }, [refreshDbNotifications]);
+    if (!userId) return;
+
+    const poll = setInterval(() => void refreshDbNotifications(), 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshDbNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    let active = true;
+    let removeStateListener: (() => Promise<void>) | null = null;
+    if (isNativeMobile) {
+      void CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (!active || !isActive) return;
+        void getMobileNotificationPermission().then((state) => {
+          if (active) setPermission(state);
+        });
+        void refreshDbNotifications();
+      }).then((handle) => {
+        if (!active) {
+          void handle.remove();
+          return;
+        }
+        removeStateListener = () => handle.remove();
+      });
+    }
+
+    return () => {
+      active = false;
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (removeStateListener) void removeStateListener();
+    };
+  }, [userId, isNativeMobile, refreshDbNotifications]);
 
   // Lắng nghe Realtime trên `orders`, `listings` và `user_notifications` (trên cùng 1 kênh)
   useEffect(() => {
@@ -374,6 +587,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           },
           `order-paidout-${next.id}`,
         );
+      } else if (next.status === 'DISPUTED') {
+        pushToast(
+          {
+            title: 'Đơn hàng có khiếu nại mới',
+            body: `Đơn "${itemTitle}" đang chờ đối soát. Hãy kiểm tra và cung cấp bằng chứng.`,
+            href,
+            actionLabel: 'Xem đơn',
+            kind: 'warning',
+          },
+          `order-disputed-${next.id}`,
+        );
       }
     };
 
@@ -395,6 +619,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             kind: 'info',
           },
           `order-shipped-${next.id}`,
+        );
+      } else if (next.status === 'REFUNDED') {
+        pushToast(
+          {
+            title: 'Đơn hàng đã được hoàn tiền',
+            body: `Sàn đã chuyển khoản hoàn tiền cho đơn "${itemTitle}".`,
+            href,
+            actionLabel: 'Xem đơn',
+            kind: 'success',
+          },
+          `order-refunded-${next.id}`,
         );
       }
     };
@@ -471,6 +706,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         (p) => {
           const item = (p as unknown as { new: UserNotification }).new;
           if (!item?.id) return;
+          seenDbIdsRef.current.add(item.id);
           setDbNotifications((prev) => {
             if (prev.some((x) => x.id === item.id)) return prev;
             return [item, ...prev].slice(0, 15);
@@ -481,6 +717,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             item.kind === 'REVIEW' ||
             item.kind === 'OFFER' ||
             item.kind === 'SAVED_SEARCH' ||
+            item.kind === 'PRICE_DROP' ||
             item.kind === 'SYSTEM' ||
             (item.kind === 'LISTING' && item.title.includes('hết hạn'));
 
@@ -491,7 +728,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                 body: item.body,
                 href: item.href ?? '/notifications',
                 actionLabel: item.href ? 'Xem ngay' : 'Mở thông báo',
-                kind: item.kind === 'SAVED_SEARCH' || item.kind === 'REVIEW' ? 'success' : 'info',
+                kind:
+                  item.kind === 'SAVED_SEARCH' || item.kind === 'REVIEW' || item.kind === 'PRICE_DROP'
+                    ? 'success'
+                    : 'info',
               },
               `db-notif-${item.id}`,
             );
@@ -507,6 +747,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<NotificationContextValue>(
     () => ({
+      isNativeMobile,
       browserSupported,
       permission,
       browserEnabled,
@@ -516,6 +757,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       pushBusy,
       requestBrowserPermission,
       toggleBrowserNotifications,
+      sendTestNotification,
       pushToast,
       dismissToast,
       dbNotifications,
@@ -525,6 +767,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markRead,
     }),
     [
+      isNativeMobile,
       browserSupported,
       permission,
       browserEnabled,
@@ -534,6 +777,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       pushBusy,
       requestBrowserPermission,
       toggleBrowserNotifications,
+      sendTestNotification,
       pushToast,
       dismissToast,
       dbNotifications,
@@ -575,7 +819,7 @@ function ToastContainer({
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2.5"
+      className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+4.25rem)] z-50 mx-auto flex max-w-sm flex-col gap-2.5 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:top-auto sm:mx-0 sm:w-[calc(100vw-2rem)]"
     >
       {toasts.map((t) => (
         <div

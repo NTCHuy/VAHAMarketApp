@@ -6,6 +6,7 @@ import { formatRelativeTime, NOTIFICATION_KIND_LABEL } from '@/lib/notifications
 
 export default function NotificationBell() {
   const {
+    isNativeMobile,
     browserSupported,
     browserEnabled,
     pushSubscribed,
@@ -85,11 +86,15 @@ export default function NotificationBell() {
                   disabled={pushBusy}
                   onClick={() => void toggleBrowserNotifications()}
                   title={
-                    browserEnabled
-                      ? pushSubscribed
-                        ? 'Tắt thông báo đẩy nền (kể cả khi đóng tab)'
-                        : 'Tắt thông báo trình duyệt'
-                      : 'Bật thông báo đẩy nền (nhận ngay cả khi đóng tab)'
+                    isNativeMobile
+                      ? browserEnabled
+                        ? 'Tắt thông báo trên thanh trạng thái điện thoại'
+                        : 'Bật thông báo trên điện thoại'
+                      : browserEnabled
+                        ? pushSubscribed
+                          ? 'Tắt thông báo đẩy nền (kể cả khi đóng tab)'
+                          : 'Tắt thông báo trình duyệt'
+                        : 'Bật thông báo đẩy nền (nhận ngay cả khi đóng tab)'
                   }
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-60 ${
                     browserEnabled
@@ -104,7 +109,15 @@ export default function NotificationBell() {
                   ) : (
                     <BellOff size={11} />
                   )}
-                  {browserEnabled ? (pushSubscribed ? 'Đẩy nền: Bật' : 'Đang bật đẩy') : 'Bật đẩy nền'}
+                  {isNativeMobile
+                    ? browserEnabled
+                      ? 'Thông báo máy: Bật'
+                      : 'Bật thông báo'
+                    : browserEnabled
+                      ? pushSubscribed
+                        ? 'Đẩy nền: Bật'
+                        : 'Đang bật đẩy'
+                      : 'Bật đẩy nền'}
                 </button>
               )}
             </div>

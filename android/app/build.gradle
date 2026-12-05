@@ -1,6 +1,17 @@
 apply plugin: 'com.android.application'
 
-def betaKeystoreFile = file('vaha-beta.keystore')
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { stream -> keystoreProps.load(stream) }
+}
+
+def releaseStorePath = System.getenv("VAHA_KEYSTORE_FILE") ?: keystoreProps.getProperty("storeFile", "vaha-beta.keystore")
+def releaseKeystoreFile = file(releaseStorePath)
+def releaseStorePassword = System.getenv("VAHA_KEYSTORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
+def releaseKeyAlias = System.getenv("VAHA_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias", "vaha-beta")
+def releaseKeyPassword = System.getenv("VAHA_KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword")
+def hasReleaseSigning = releaseKeystoreFile.exists() && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
 
 android {
     namespace "vn.vahamarket.app"
@@ -9,8 +20,8 @@ android {
         applicationId "vn.vahamarket.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.0.1-beta"
+        versionCode 2
+        versionName "0.0.2-beta"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -19,12 +30,12 @@ android {
         }
     }
     signingConfigs {
-        betaRelease {
-            if (betaKeystoreFile.exists()) {
-                storeFile betaKeystoreFile
-                storePassword System.getenv("VAHA_KEYSTORE_PASSWORD") ?: "vahamarketbeta001"
-                keyAlias System.getenv("VAHA_KEY_ALIAS") ?: "vaha-beta"
-                keyPassword System.getenv("VAHA_KEY_PASSWORD") ?: "vahamarketbeta001"
+        release {
+            if (hasReleaseSigning) {
+                storeFile releaseKeystoreFile
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
             }
         }
     }
@@ -32,8 +43,8 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (betaKeystoreFile.exists()) {
-                signingConfig signingConfigs.betaRelease
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
             }
         }
     }

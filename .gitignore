@@ -1,17 +1,24 @@
 node_modules
 dist
 .env
-.env.local
+.env.*
+!.env.example
 *.local
 tsconfig.tsbuildinfo
+
+# Android build & signing secrets
 android/app/build
 android/build
 android/.gradle
 android/local.properties
+android/keystore.properties
+android/app/google-services.json
 android/app/*.keystore
 android/app/*.jks
 *.keystore
 *.jks
+
+# Local release binaries
+releases/*.apk
+releases/*.aab
 .DS_Store
-releases/*.apk
-releases/*.apk

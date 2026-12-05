@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  BellOff,
+  BellRing,
   Bookmark,
   ChevronRight,
   ExternalLink,
   FileText,
   Heart,
   Info,
+  Loader2,
   LogIn,
   LogOut,
   Monitor,
@@ -40,7 +43,16 @@ export default function MobileAccountHub() {
   useDocumentTitle('Tài khoản & Tiện ích');
   const navigate = useNavigate();
   const { user, profile, isAdmin, loading, signIn, signOut } = useAuth();
-  const { dbUnreadCount } = useNotifications();
+  const {
+    isNativeMobile,
+    browserSupported,
+    browserEnabled,
+    permission,
+    pushBusy,
+    toggleBrowserNotifications,
+    sendTestNotification,
+    dbUnreadCount,
+  } = useNotifications();
   const { savedCount, priceDropCount } = useSavedListings();
   const { theme, setTheme } = useTheme();
   const [signingIn, setSigningIn] = useState(false);
@@ -213,6 +225,70 @@ export default function MobileAccountHub() {
           })}
         </div>
       </section>
+
+      {/* Thông báo trên thiết bị */}
+      {browserSupported && (
+        <section className="card space-y-2.5 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {isNativeMobile ? 'Thông báo trên điện thoại' : 'Thông báo trình duyệt'}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#86868B]">
+                {browserEnabled
+                  ? 'Đang bật cho đơn hàng, tin nhắn trả giá, duyệt tin và từ khóa săn kèo.'
+                  : permission === 'denied'
+                    ? isNativeMobile
+                      ? 'Quyền thông báo đang bị tắt trong Cài đặt Android.'
+                      : 'Trình duyệt đang chặn quyền thông báo.'
+                    : 'Nhận thông báo tức thì khi có tin nhắn hoặc cập nhật đơn hàng.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={() => {
+                void hapticSelection();
+                void toggleBrowserNotifications();
+              }}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
+                browserEnabled
+                  ? 'bg-[#0071E3] text-white dark:bg-[#2997FF] dark:text-[#000000]'
+                  : 'bg-black/[0.06] text-[#1D1D1F] dark:bg-white/[0.10] dark:text-[#F5F5F7]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {pushBusy ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : browserEnabled ? (
+                  <Bell size={13} />
+                ) : (
+                  <BellOff size={13} />
+                )}
+                {browserEnabled ? 'Đang bật' : 'Bật ngay'}
+              </span>
+            </button>
+          </div>
+          {isNativeMobile && browserEnabled && (
+            <div className="flex items-center justify-between border-t border-black/[0.06] pt-2.5 dark:border-white/[0.08]">
+              <span className="text-[11px] text-[#6E6E73] dark:text-[#86868B]">
+                Kiểm tra hiển thị trên thanh trạng thái Android
+              </span>
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => {
+                  void hapticSelection();
+                  void sendTestNotification();
+                }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#0071E3] hover:underline dark:text-[#2997FF]"
+              >
+                <BellRing size={13} /> Gửi thử
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Quản lý tài khoản */}
       {user && (
